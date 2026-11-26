@@ -145,6 +145,24 @@ Hugging Face 登录用 `hf auth login` 或环境中的 `HF_TOKEN`，需读取模
 
 这是可选实验，不是最优策略不变的奖励变换，也不保证棋力提升；原点目判胜不代表该 pass 是最优收棋时机。建议先以 0 为基线，在相同对手和 500 步上限下比较 0.05 的独立对战胜率、有效局数与步数，而不是只看棋局是否缩短。源码和 Colab 单元中的显式 `--max-moves 800` 必须同步改为 `500`；命令行参数会覆盖默认值。
 
+### 上传成功后自动清理本地副本
+
+`--cleanup-uploaded` 是显式开关，默认关闭；不能与 `--no-upload` 同用。本地启动脚本 `Go2.0-local-MPS.py` 的 `CLEANUP_UPLOADED = True` 会在启用上传时传入此开关。
+
+每个完整 epoch 的模型和 value 数据都收到 Hugging Face 提交成功响应后，清理该轮本地 `policy.pth`、`value.npz`、`metadata.json`、`boards.zip`，以及已在压缩包/数据块中验证有备份的逐局 PNG、JSON、有效样本 NPZ。确认原始权重已归档后，也删除 `initial.pth` 的重复副本。每轮都保留最新、校验通过的 `<output>/last.pth`，以及 `run.json`、冻结代码、小型 ready/上传/清理凭据。开启后续训请使用 `last.pth`，不要再引用被清理的 epoch policy 文件。
+
+被跳过或无标签局的原始 `position.npz` 没有完整上传，因此会保留。HF 下载缓存和其他运行目录不在清理范围内。只修改脚本不会清理以前的运行；正在运行的旧进程也不会自动启用新逻辑。
+
+清理前检查两仓库成功状态、模型/数据校验和和保留的最新检查点；逐局盘面/结果核对已上传归档，有效 NPZ 核对 value 数据。发现变化、路径逃逸或符号链接时拒绝清理。不递归删除目录中的未知文件。删除计划先原子保存，清理中断后可用补传命令继续；不会重复上传已经确认完成的轮次。
+
+对指定旧运行，显式补传并清理：
+
+```sh
+python3 -m rl.train --output /path/to/your/run --upload-only --cleanup-uploaded
+```
+
+这会先补传未完成的仓库提交，再清理成功轮次；不是纯离线删除。重试时先保护最新检查点，失败不会把 `last.pth` 回退成较早轮次。不要删除小型 ready/上传/清理凭据，否则无法可靠识别已清理的轮次。
+
 ## English
 
 ### Units and commands
@@ -288,3 +306,11 @@ Per-game metadata includes color-specific pass counts and probability summaries,
 `--terminal-pass-bonus 0` preserves existing rewards and is the default. An explicit experimental value such as `0.05` (allowed range 0–0.1) adds a once-only bonus to the winner's final pass, only after a scored two-pass end at 200 or more actions using the original scorer. Earlier passes, losing passes, resignation, early games and truncation receive no bonus. Only recorded learner actions update. Value labels and resignation rewards are unchanged. Metadata records the bonus actually awarded.
 
 This is not policy-invariant shaping or a guarantee of stronger play or correct end timing. Compare against zero bonus with matched opponents and the same cap, measuring independent wins and valid-game rate as well as length. Update any explicit `--max-moves 800` in notebook cells to `500`.
+
+### Cleanup after acknowledged uploads
+
+`--cleanup-uploaded` is opt-in and incompatible with `--no-upload`. The local launcher enables it when both `UPLOAD` and `CLEANUP_UPLOADED` are true. After each completed epoch has been acknowledged by both HF repositories, it removes redundant epoch weights, the value block, full metadata, board archive, and verified uploaded per-game copies. An initial-weight copy is removed only when its source identity is confirmed. The latest hash-checked `last.pth`, run metadata, frozen code and small ready/upload/cleanup receipts are retained. Resume from `last.pth` after cleanup.
+
+Unlabelled/skipped raw NPZ positions have no complete uploaded counterpart and are retained. Downloads/cache and other runs are untouched. Existing data is not automatically cleaned by updating the script. Use `--output /path/to/run --upload-only --cleanup-uploaded` explicitly for an old run; this may upload pending epochs before cleanup.
+
+Checks cover both upload acknowledgements, file hashes, retained checkpoint integrity, exact archived board/result bytes and valid NPZ samples in the value dataset. Modified targets, symlinks and escaping paths are refused; unknown files are preserved. An atomic deletion intent permits interrupted cleanup to resume without repeat uploads. Retry no longer rolls back the latest checkpoint to an older epoch. Keep the small receipts, and remember that cleanup relies on the acknowledged remote commits remaining available.

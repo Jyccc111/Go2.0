@@ -73,11 +73,14 @@ class BilingualWebTests(unittest.TestCase):
             self.assertEqual(self.client.get('/state').get_json(), before)
 
     def test_language_cookie_and_invalid_values(self):
+        self.assertIn('<html lang="en">', self.client.get('/').get_data(as_text=True))
+        self.client.set_cookie('go_language', 'zh-CN')
+        self.assertIn('<html lang="zh-CN">', self.client.get('/').get_data(as_text=True))
         self.client.set_cookie('go_language', 'en')
         self.assertIn('<html lang="en">', self.client.get('/').get_data(as_text=True))
         self.assertIn('<html lang="zh-CN">', self.client.get('/?lang=zh-CN').get_data(as_text=True))
         response = self.client.get('/?lang=%3Cscript%3Ealert(1)%3C/script%3E').get_data(as_text=True)
-        self.assertIn('<html lang="zh-CN">', response)
+        self.assertIn('<html lang="en">', response)
         self.assertNotIn('<script>alert(1)</script>', response)
 
     def test_sgf_state_read_preserves_replay_position_across_languages(self):

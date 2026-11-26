@@ -1,6 +1,6 @@
 /* Shared text catalog supplied by Flask. Language changes issue GETs only. */
 window.GoI18n = (() => {
-    const language = window.GO_LANGUAGE === 'en' ? 'en' : 'zh-CN';
+    const language = window.GO_LANGUAGE === 'zh-CN' ? 'zh-CN' : 'en';
     const catalog = window.GO_TRANSLATIONS || {};
     const reverse = new Map(Object.entries(catalog).map(([zh, en]) => [en, zh]));
     function t(message, values = []) {

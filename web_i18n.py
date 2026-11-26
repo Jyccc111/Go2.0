@@ -6,7 +6,7 @@ TRANSLATIONS = json.loads((Path(__file__).parent / 'static' / 'translations.json
 
 
 def normalize_language(value):
-    return 'en' if value == 'en' else 'zh-CN'
+    return 'zh-CN' if value == 'zh-CN' else 'en'
 
 
 def translate(message, language):

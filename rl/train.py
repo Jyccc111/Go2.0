@@ -18,6 +18,7 @@ from .hub import resolve_checkpoint, save_game, upload_training, snapshot_code, 
 
 from .opponents import discover_history, download_version, HistoricalOpponentPool
 from .value_data import ReservoirPositionSampler, EpochValueDataset, upload_epoch_value
+from .cleanup import cleanup_uploaded_epoch, cleaned_receipt, ready_epoch, verify_latest
 
 
 def rollout(model, env, opponent=None, learner_color=1, temperature=1.0, sampler=None):
@@ -165,6 +166,8 @@ def _archive_boards(output, epoch_dir, episodes):
 
 def _upload_completed_epoch(output, project, run_id, epoch_dir):
     """Keep each epoch's data paired with its own immutable model on retries."""
+    if cleaned_receipt(output, epoch_dir, run_id) is not None:
+        return  # Both uploads already acknowledged; data may have been removed.
     ready = json.loads((epoch_dir / 'ready.json').read_text())
     metadata = json.loads((epoch_dir / 'metadata.json').read_text())
     if (epoch_dir.name != f"epoch-{int(ready['epoch']):06d}"
@@ -216,10 +219,14 @@ def main(argv=None):
     parser.add_argument('--resume', action='store_true', help='restore RL optimizer and episode counter')
     parser.add_argument('--no-upload', action='store_true', help='keep game records/model/code local only')
     parser.add_argument('--upload-only', action='store_true', help='retry uploads from --output without training')
+    parser.add_argument('--cleanup-uploaded', action='store_true',
+                        help='after both uploads succeed remove backed-up epoch copies; retain latest last.pth')
     args = parser.parse_args(argv)
     args.cache_dir = str(args.cache_dir)
     output = Path(args.output)
     project = Path(__file__).resolve().parent.parent
+    if args.cleanup_uploaded and args.no_upload:
+        parser.error('--cleanup-uploaded requires uploads; cannot combine with --no-upload')
     if args.upload_only:
         if args.no_upload:
             parser.error('--upload-only conflicts with --no-upload')
@@ -228,9 +235,20 @@ def main(argv=None):
                   if (path / 'ready.json').exists()]
         if not epochs:
             parser.error('no completed epochs to upload; partial epochs remain local')
+        # Promote only the newest complete checkpoint, before retries. Never
+        # roll last.pth back to an older epoch when a later upload fails.
+        latest = epochs[-1]
+        latest_ready = ready_epoch(output, latest, run['run_id'])
+        if (latest / 'policy.pth').is_file():
+            if _digest(latest / 'policy.pth') != latest_ready['sha256']['policy.pth']:
+                raise ValueError('Latest completed checkpoint checksum does not match')
+            _atomic_copy(latest / 'policy.pth', output / 'last.pth')
+        else:
+            verify_latest(output, run['run_id'], latest_ready['epoch'])
         for epoch_dir in epochs:
             _upload_completed_epoch(output, project, run['run_id'], epoch_dir)
-            _atomic_copy(epoch_dir / 'policy.pth', output / 'last.pth')
+            if args.cleanup_uploaded or (epoch_dir / 'cleanup.json').exists():
+                cleanup_uploaded_epoch(output, epoch_dir, run['run_id'])
         print(f'Uploads complete: {output}', flush=True)
         return
     import math
@@ -387,6 +405,8 @@ def main(argv=None):
                   f'mean_moves={sum(game["moves"] for game in data.games) / data.attempted_games:.1f}', flush=True)
             if not args.no_upload:
                 _upload_completed_epoch(output, project, run_id, epoch_dir)
+                if args.cleanup_uploaded:
+                    cleanup_uploaded_epoch(output, epoch_dir, run_id)
         except BaseException:
             if not ready:
                 # Preserve sampled data for inspection, not as a completed training epoch.

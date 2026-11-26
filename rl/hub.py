@@ -19,6 +19,7 @@ SOURCE_FILES = (
     'Game.py', 'Train_net.py', 'Train_value.py', 'Reinforcement_learning.py', 'README_RL.md',
     'requirements-rl.txt', 'rl/__init__.py', 'rl/game.py', 'rl/policy.py',
     'rl/train.py', 'rl/hub.py', 'rl/model_store.py', 'rl/organize_models.py',
+    'rl/cleanup.py', 'tests/test_rl_cleanup.py',
     'rl/opponents.py', 'tests/test_rl.py', 'tests/test_model_store.py',
     'tests/test_rl_hub.py', 'tests/test_rl_opponents.py', 'rl/value_data.py', 'tests/test_rl_value_data.py', 'tests/test_game_numeric.py',
 )
@@ -244,7 +245,8 @@ def upload_training(output,project_root,run_id,*,api=None,model_repo=MODEL_REPO,
             raise ValueError('Invalid frozen source allowlist')
     else:
         # Completed runs from before the flat store have an older frozen list.
-        added = {'rl/model_store.py', 'rl/organize_models.py', 'tests/test_model_store.py'}
+        added = {'rl/model_store.py', 'rl/organize_models.py', 'tests/test_model_store.py',
+                 'rl/cleanup.py', 'tests/test_rl_cleanup.py'}
         source_files = [name for name in SOURCE_FILES if name not in added]
     for relative in source_files:
         source = code/relative
